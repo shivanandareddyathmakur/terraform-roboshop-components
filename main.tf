@@ -128,7 +128,7 @@ resource "aws_autoscaling_group" "main" {
   name                      = "${local.common_name_suffix}-${var.component}"
   max_size                  = 10
   min_size                  = 1
-  health_check_grace_period = 300
+  health_check_grace_period = 100
   health_check_type         = "ELB"
   desired_capacity          = 1
   force_delete              = false
