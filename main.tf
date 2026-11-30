@@ -1,97 +1,94 @@
 # Create EC2 instance
 resource "aws_instance" "main" {
-        ami = local.ami_id
-        instance_type = "t3.micro"
-        vpc_security_group_ids = [local.sg_id]
-        subnet_id = local.private_subnet_id
-
-        tags = merge(
-            local.common_tags,
-            {
-                Name = "${local.common_name_suffix}-${var.component}" #roboshop-dev-{component}
-            }
-
-        )
+    ami = local.ami_id
+    instance_type = "t3.micro"
+    vpc_security_group_ids = [local.sg_id]
+    subnet_id = local.private_subnet_id
+    
+    tags = merge (
+        local.common_tags,
+        {
+            Name = "${local.common_name_suffix}-${var.component}" # roboshop-dev-mongodb
+        }
+    )
 }
 
-#connect to instance using remote-exec provisioner through terraform_data
+
 resource "terraform_data" "main" {
   triggers_replace = [
     aws_instance.main.id
   ]
-
+  
   connection {
-    type = "ssh"
-    user = "ec2-user"
+    type     = "ssh"
+    user     = "ec2-user"
     password = "DevOps321"
-    host = aws_instance.main.private_ip
+    host     = aws_instance.main.private_ip
   }
 
   provisioner "file" {
     source = "bootstrap.sh"
     destination = "/tmp/bootstrap.sh"
-    
   }
 
   provisioner "remote-exec" {
     inline = [
         "chmod +x /tmp/bootstrap.sh",
-         # sudo sh /tmp/bootstrap.sh
         "sudo sh /tmp/bootstrap.sh ${var.component} ${var.environment}"
-     ]
+    ]
   }
 }
 
 resource "aws_ec2_instance_state" "main" {
   instance_id = aws_instance.main.id
   state       = "stopped"
-  depends_on = [ terraform_data.main ]
+  depends_on = [terraform_data.main]
 }
 
 resource "aws_ami_from_instance" "main" {
   name               = "${local.common_name_suffix}-${var.component}-ami"
   source_instance_id = aws_instance.main.id
-  depends_on = [ aws_ec2_instance_state.main ]
-
-  tags = merge(
-            local.common_tags,
-            {
-                Name = "${local.common_name_suffix}-${var.component}-ami"
-            }
-
-        )
+  depends_on = [aws_ec2_instance_state.main]
+  tags = merge (
+        local.common_tags,
+        {
+            Name = "${local.common_name_suffix}-${var.component}-ami" # roboshop-dev-mongodb
+        }
+  )
 }
 
 resource "aws_lb_target_group" "main" {
-  name        = "${local.common_name_suffix}-${var.component}"
-  port        = local.tg_port  # if frontend port is 80, otherwise port is 8080
-  protocol    = "HTTP"
-  vpc_id      = local.vpc_id
-  deregistration_delay = 60 #waitong perioed before deleting the instance
+  name     = "${local.common_name_suffix}-${var.component}"
+  port     = local.tg_port # if frontend port is 80, otherwise port is 8080
+  protocol = "HTTP"
+  vpc_id   = local.vpc_id
+  deregistration_delay = 60 # waiting period before deleting the instance
 
   health_check {
-    path                = local.health_check_path
-    protocol            = "HTTP"
-    matcher             = "200-299"
-    interval            = 10
-    timeout             = 2
-    healthy_threshold   = 2
-    unhealthy_threshold = 2
+    healthy_threshold = 2
+    interval = 10
+    matcher = "200-299"
+    path = local.health_check_path
     port = local.tg_port
+    protocol = "HTTP"
+    timeout = 2
+    unhealthy_threshold = 2
   }
-
 }
 
 resource "aws_launch_template" "main" {
-  name   = "${local.common_name_suffix}-${var.component}"
-  image_id      =  aws_ami_from_instance.main.id          # Replace with your AMI ID
+  name = "${local.common_name_suffix}-${var.component}"
+  image_id = aws_ami_from_instance.main.id
+
   instance_initiated_shutdown_behavior = "terminate"
   instance_type = "t3.micro"
 
   vpc_security_group_ids = [local.sg_id]
+
+  # when we run terraform apply again, a new version will be created with new AMI ID
   update_default_version = true
 
- #tags attached to the instance
+  # tags attached to the instance
   tag_specifications {
     resource_type = "instance"
 
@@ -103,7 +100,7 @@ resource "aws_launch_template" "main" {
     )
   }
 
- #tags attached to the volume created by instance
+  # tags attached to the volume created by instance
   tag_specifications {
     resource_type = "volume"
 
@@ -115,13 +112,14 @@ resource "aws_launch_template" "main" {
     )
   }
 
- #tags attached to the launch template
+  # tags attached to the launch template
   tags = merge(
-    local.common_tags,
-    {
-      Name = "${local.common_name_suffix}-${var.component}"
-    }
+      local.common_tags,
+      {
+        Name = "${local.common_name_suffix}-${var.component}"
+      }
   )
+
 }
 
 resource "aws_autoscaling_group" "main" {
@@ -133,10 +131,10 @@ resource "aws_autoscaling_group" "main" {
   desired_capacity          = 1
   force_delete              = false
   launch_template {
-    id = aws_launch_template.main.id
+    id      = aws_launch_template.main.id
     version = aws_launch_template.main.latest_version
   }
-  vpc_zone_identifier = local.private_subnet_ids
+  vpc_zone_identifier       = local.private_subnet_ids
   target_group_arns = [aws_lb_target_group.main.arn]
 
   instance_refresh {
@@ -146,7 +144,7 @@ resource "aws_autoscaling_group" "main" {
     }
     triggers = ["launch_template"]
   }
-
+  
   dynamic "tag" {  # we will get the iterator with name as tag
     for_each = merge(
       local.common_tags,
@@ -185,13 +183,13 @@ resource "aws_lb_listener_rule" "main" {
   listener_arn = local.listener_arn
   priority     = var.rule_priority
 
-  action { #forward taffic to target group
+  action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.main.arn
   }
 
   condition {
-    host_header { 
+    host_header {
       values = [local.host_context]
     }
   }
@@ -207,5 +205,3 @@ resource "terraform_data" "main_local" {
     command = "aws ec2 terminate-instances --instance-ids ${aws_instance.main.id}"
   }
 }
-
-

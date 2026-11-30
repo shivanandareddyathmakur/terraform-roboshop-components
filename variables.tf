@@ -1,22 +1,21 @@
 variable "project_name" {
-    default = "roboshop"
-  
+  type        = string
+  default     = "roboshop"
 }
 
 variable "environment" {
-    default = "dev"
-  
+  type        = string
+  default     = "dev"
+}
+
+variable "component" {
+
+}
+
+variable "rule_priority" {
+
 }
 
 variable "domain_name" {
     default = "reddy25.shop"
-
-}
-
-variable "component" {
-  
-}
-
-variable "rule_priority" {
-  
 }
